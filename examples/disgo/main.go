@@ -55,12 +55,19 @@ func main() {
 		},
 	})
 
+	heartbeater := listing.NewHeartbeater(discordbots.HeartbeatConfig{
+		OnError: func(err error) {
+			log.Printf("heartbeat: %v", err)
+		},
+	})
+
 	client, err = disgo.New(token,
 		bot.WithGatewayConfigOpts(gateway.WithIntents(gateway.IntentGuilds, gateway.IntentGuildMessages, gateway.IntentMessageContent)),
 		bot.WithCacheConfigOpts(cache.WithCaches(cache.FlagGuilds)),
 		bot.WithEventListenerFunc(func(*events.Ready) {
 			startOnce.Do(func() {
 				go poster.Run(ctx)
+				go heartbeater.Run(ctx)
 			})
 		}),
 		bot.WithEventListenerFunc(func(event *events.MessageCreate) {

@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	DefaultBaseURL   = "https://api.discordbots.in"
-	defaultUserAgent = "discordbots-golang-sdk"
+	DefaultBaseURL        = "https://api.discordbots.in"
+	DefaultMonitorBaseURL = "https://bot-monitor.discordbots.in"
+	defaultUserAgent      = "discordbots-golang-sdk"
 )
 
 const maxResponseBytes = 8 << 20
@@ -28,6 +29,8 @@ type Config struct {
 	ResourceID string
 	// BaseURL overrides DefaultBaseURL and must use HTTPS.
 	BaseURL string
+	// MonitorBaseURL overrides DefaultMonitorBaseURL and must use HTTPS.
+	MonitorBaseURL string
 	// HTTPClient is shallow-copied with redirects disabled so credentials are not leaked.
 	HTTPClient *http.Client
 	// UseAPIKeyHeader sends X-API-Key instead of Bearer authorization.
@@ -100,19 +103,18 @@ func IDSegment(id string) (string, error) {
 	return url.PathEscape(id), nil
 }
 
-func Request[T any](ctx context.Context, c *Client, method, path string, input any) (T, error) {
-	var result T
+func sendRequest(ctx context.Context, c *Client, method, path string, input any) (*http.Response, []byte, error) {
 	var body io.Reader
 	if input != nil {
 		data, err := json.Marshal(input)
 		if err != nil {
-			return result, fmt.Errorf("discordbots: encode request: %w", err)
+			return nil, nil, fmt.Errorf("discordbots: encode request: %w", err)
 		}
 		body = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
 	if err != nil {
-		return result, fmt.Errorf("discordbots: build request: %w", err)
+		return nil, nil, fmt.Errorf("discordbots: build request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", defaultUserAgent)
@@ -122,19 +124,28 @@ func Request[T any](ctx context.Context, c *Client, method, path string, input a
 	req.Header.Set(c.authHeader, c.authValue)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return result, fmt.Errorf("discordbots: send request: %w", err)
+		return nil, nil, fmt.Errorf("discordbots: send request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
-		return result, fmt.Errorf("discordbots: read response: %w", err)
+		return nil, nil, fmt.Errorf("discordbots: read response: %w", err)
 	}
 	if len(data) > maxResponseBytes {
-		return result, errors.New("discordbots: response exceeds size limit")
+		return nil, nil, errors.New("discordbots: response exceeds size limit")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return result, parseAPIError(resp, data)
+		return nil, nil, parseAPIError(resp, data)
+	}
+	return resp, data, nil
+}
+
+func Request[T any](ctx context.Context, c *Client, method, path string, input any) (T, error) {
+	var result T
+	resp, data, err := sendRequest(ctx, c, method, path, input)
+	if err != nil {
+		return result, err
 	}
 	var envelope struct {
 		Success bool `json:"success"`
@@ -150,4 +161,33 @@ func Request[T any](ctx context.Context, c *Client, method, path string, input a
 		return result, errors.New("discordbots: response is missing data")
 	}
 	return *envelope.Data, nil
+}
+
+// RequestDirect decodes endpoints that return JSON directly (or wrapped in the
+// standard {success, data} envelope).
+func RequestDirect[T any](ctx context.Context, c *Client, method, path string, input any) (T, error) {
+	var result T
+	resp, data, err := sendRequest(ctx, c, method, path, input)
+	if err != nil {
+		return result, err
+	}
+	var envelope struct {
+		Success *bool `json:"success"`
+		Data    *T    `json:"data"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return result, fmt.Errorf("discordbots: decode response: %w", err)
+	}
+	if envelope.Success != nil {
+		if !*envelope.Success {
+			return result, parseAPIError(resp, data)
+		}
+		if envelope.Data != nil {
+			return *envelope.Data, nil
+		}
+	}
+	if err := json.Unmarshal(data, &result); err != nil {
+		return result, fmt.Errorf("discordbots: decode response: %w", err)
+	}
+	return result, nil
 }

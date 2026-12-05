@@ -144,3 +144,51 @@ func TestBotRoutes(t *testing.T) {
 		})
 	}
 }
+
+func TestBotHeartbeat(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		useAPIKeyHeader bool
+		resourceID      string
+		wantHeader      string
+		wantValue       string
+	}{
+		{"bearer", false, "listing_123", "Authorization", "Bearer bot_sec_test"},
+		{"x-api-key", true, "", "X-API-Key", "bot_sec_test"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/api/v1/heartbeat" {
+					t.Errorf("got %s %s, want POST /api/v1/heartbeat", r.Method, r.URL.Path)
+				}
+				if r.Header.Get(tc.wantHeader) != tc.wantValue {
+					t.Errorf("header %s = %q, want %q", tc.wantHeader, r.Header.Get(tc.wantHeader), tc.wantValue)
+				}
+				io.WriteString(w, `{"discordbotId":"123456789012345678","status":"online"}`)
+			}))
+			defer srv.Close()
+
+			c, err := bot.New(api.Config{
+				APIKey:          "bot_sec_test",
+				ResourceID:      tc.resourceID,
+				MonitorBaseURL:  srv.URL,
+				HTTPClient:      srv.Client(),
+				UseAPIKeyHeader: tc.useAPIKeyHeader,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := c.Heartbeat(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.DiscordBotID != "123456789012345678" || got.Status != "online" {
+				t.Fatalf("unexpected heartbeat response: %+v", got)
+			}
+		})
+	}
+
+	if _, err := bot.New(api.Config{APIKey: "bot_sec_test", MonitorBaseURL: "http://insecure.example"}); err == nil {
+		t.Fatal("expected error for non-HTTPS MonitorBaseURL")
+	}
+}

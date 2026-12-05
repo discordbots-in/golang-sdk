@@ -10,8 +10,11 @@ import (
 )
 
 const (
-	DefaultBaseURL          = api.DefaultBaseURL
-	DefaultAutoPostInterval = bot.DefaultAutoPostInterval
+	DefaultBaseURL           = api.DefaultBaseURL
+	DefaultMonitorBaseURL    = api.DefaultMonitorBaseURL
+	DefaultAutoPostInterval  = bot.DefaultAutoPostInterval
+	DefaultHeartbeatInterval = bot.DefaultHeartbeatInterval
+	MinHeartbeatInterval     = bot.MinHeartbeatInterval
 )
 
 type (
@@ -31,6 +34,9 @@ type (
 	BotStatsResult    = bot.StatsResult
 	AutoPostConfig    = bot.AutoPostConfig
 	AutoPoster        = bot.AutoPoster
+	HeartbeatResult   = bot.HeartbeatResult
+	HeartbeatConfig   = bot.HeartbeatConfig
+	Heartbeater       = bot.Heartbeater
 
 	ServerClient      = server.Client
 	ServerProfile     = server.Profile

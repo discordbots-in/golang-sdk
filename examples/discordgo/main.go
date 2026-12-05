@@ -38,10 +38,17 @@ func registerHandlers(ctx context.Context, session *discordgo.Session, bot *disc
 		},
 	})
 
+	heartbeater := bot.NewHeartbeater(discordbots.HeartbeatConfig{
+		OnError: func(err error) {
+			log.Printf("heartbeat: %v", err)
+		},
+	})
+
 	var startOnce sync.Once
 	session.AddHandler(func(*discordgo.Session, *discordgo.Ready) {
 		startOnce.Do(func() {
 			go poster.Run(ctx)
+			go heartbeater.Run(ctx)
 		})
 	})
 

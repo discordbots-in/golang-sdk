@@ -9,14 +9,31 @@ import (
 	"github.com/discordbots-in/golang-sdk/api"
 )
 
-type Client struct{ client *api.Client }
+type Client struct {
+	client  *api.Client
+	monitor *api.Client
+}
 
 func New(config api.Config) (*Client, error) {
 	c, err := api.New(config, "/api/v1/bots")
 	if err != nil {
 		return nil, err
 	}
-	return &Client{client: c}, nil
+	monitorCfg := config
+	monitorCfg.ResourceID = ""
+	monitorCfg.BaseURL = config.MonitorBaseURL
+	if monitorCfg.BaseURL == "" {
+		monitorCfg.BaseURL = api.DefaultMonitorBaseURL
+	}
+	m, err := api.New(monitorCfg, "/api/v1/heartbeat")
+	if err != nil {
+		return nil, err
+	}
+	return &Client{client: c, monitor: m}, nil
+}
+
+func (c *Client) Heartbeat(ctx context.Context) (HeartbeatResult, error) {
+	return api.RequestDirect[HeartbeatResult](ctx, c.monitor, http.MethodPost, "", nil)
 }
 
 func (c *Client) Profile(ctx context.Context) (Profile, error) {
@@ -108,4 +125,9 @@ type StatsResult struct {
 	ServerCount int       `json:"serverCount"`
 	ShardCount  int       `json:"shardCount"`
 	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+type HeartbeatResult struct {
+	DiscordBotID string `json:"discordbotId"`
+	Status       string `json:"status"`
 }

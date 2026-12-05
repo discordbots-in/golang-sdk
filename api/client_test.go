@@ -181,3 +181,58 @@ func TestTransportEdgeCases(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestDirect(t *testing.T) {
+	type payload struct {
+		Status string `json:"status"`
+	}
+
+	t.Run("direct json", func(t *testing.T) {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			io.WriteString(w, `{"status":"online"}`)
+		}))
+		defer srv.Close()
+
+		c, err := api.New(api.Config{APIKey: "bot_sec_test", BaseURL: srv.URL, HTTPClient: srv.Client()}, "/api/v1/heartbeat")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := api.RequestDirect[payload](context.Background(), c, http.MethodPost, "", nil)
+		if err != nil || got.Status != "online" {
+			t.Fatalf("RequestDirect = (%+v, %v), want online", got, err)
+		}
+	})
+
+	t.Run("enveloped success", func(t *testing.T) {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			io.WriteString(w, `{"success":true,"data":{"status":"online"}}`)
+		}))
+		defer srv.Close()
+
+		c, err := api.New(api.Config{APIKey: "bot_sec_test", BaseURL: srv.URL, HTTPClient: srv.Client()}, "/api/v1/heartbeat")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := api.RequestDirect[payload](context.Background(), c, http.MethodPost, "", nil)
+		if err != nil || got.Status != "online" {
+			t.Fatalf("RequestDirect = (%+v, %v), want online", got, err)
+		}
+	})
+
+	t.Run("enveloped failure", func(t *testing.T) {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			io.WriteString(w, `{"success":false,"error":"UNAUTHORIZED","message":"Bad key"}`)
+		}))
+		defer srv.Close()
+
+		c, err := api.New(api.Config{APIKey: "bot_sec_test", BaseURL: srv.URL, HTTPClient: srv.Client()}, "/api/v1/heartbeat")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = api.RequestDirect[payload](context.Background(), c, http.MethodPost, "", nil)
+		var apiErr *api.APIError
+		if !errors.As(err, &apiErr) || apiErr.Code != "UNAUTHORIZED" {
+			t.Fatalf("expected UNAUTHORIZED APIError, got %v", err)
+		}
+	})
+}

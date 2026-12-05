@@ -41,6 +41,7 @@ log.Printf("user %s has an active vote: %t", discordID, vote.HasVoted)
 | `CheckVote(ctx, discordID)` | Vote on this bot | Vote on this server |
 | `UpdateStats(ctx, stats)` | Guild count and optional shard count | Member count and optional online count |
 | `SyncCommands(ctx, commands)` | Sync the commands displayed on the listing | — |
+| `Heartbeat(ctx)` | Report online uptime to the bot monitor | — |
 
 Use `NewServerClient` with a server listing key. Discord IDs are strings. For a bot's shard count or a server's online count, pass a pointer to send an explicit `0` or leave it `nil` to omit the field.
 
@@ -67,6 +68,28 @@ go poster.Run(ctx)
 
 For event-driven updates (such as Discord guild join/leave handlers), call `poster.PostIfChanged(ctx, stats)` directly — it shares the same in-memory state and `429` cooldown safely across goroutines.
 
+### Bot heartbeat (uptime)
+
+Send periodic uptime heartbeats to `https://bot-monitor.discordbots.in/api/v1/heartbeat` using the same Bot API key (expected every 1 minute; missing 2 consecutive heartbeats marks the bot offline; rate limit is 3 req/min per key):
+
+```go
+hb, err := bot.Heartbeat(ctx)
+if err != nil {
+	return err
+}
+log.Printf("heartbeat: %s (%s)", hb.DiscordBotID, hb.Status)
+
+// Or run automatically every 1 minute (clamped to >= 20s)
+go bot.NewHeartbeater(discordbots.HeartbeatConfig{
+	OnHeartbeat: func(res discordbots.HeartbeatResult) {
+		log.Printf("heartbeat OK: %s", res.Status)
+	},
+	OnError: func(err error) {
+		log.Printf("heartbeat failed: %v", err)
+	},
+}).Run(ctx)
+```
+
 ### Client configuration
 
 | Field | Default / behavior |
@@ -75,6 +98,7 @@ For event-driven updates (such as Discord guild join/leave handlers), call `post
 | `ResourceID` | Optional listing, client, or guild ID (defaults to the listing bound to the key) |
 | `UseAPIKeyHeader` | Send `X-API-Key` instead of `Authorization: Bearer` |
 | `BaseURL` | `https://api.discordbots.in` (must be HTTPS with no credentials, query, or fragment) |
+| `MonitorBaseURL` | `https://bot-monitor.discordbots.in` (must be HTTPS with no credentials, query, or fragment) |
 | `HTTPClient` | `http.Client` with a 15s timeout (copied with redirects disabled to protect credentials) |
 
 ### Run a vote command
